@@ -1,6 +1,6 @@
 // Куда уходят заявки: бот @ravnovesiecbot (код в E:\Clode\bots\ravnovesie-bot), он пересылает их в Telegram
-// 3.12: бот заявок в Yandex Cloud (данные в России, 152-ФЗ); старый адрес workers.dev пересылает сюда же
-const ENDPOINT = 'https://d5dsep88hu13biiub1s6.y0g3kng5.apigw.yandexcloud.net';
+// 8.12: бот заявок снова на Cloudflare (из Яндекс Облака перестал открываться Telegram)
+const ENDPOINT = 'https://ravnovesie-bot.capybaria-bot.workers.dev';
 const WA = 'https://wa.me/79955097460';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
