@@ -3,7 +3,7 @@
 const LOK = ['localhost', '127.0.0.1'].includes(location.hostname);
 const ENDPOINT = LOK ? 'http://127.0.0.1:8799' : 'https://ravnovesie-bot.capybaria-bot.workers.dev';
 // Второй адрес в Яндекс Облаке: туда сайт идёт сам, если Cloudflare не ответил. '' = запасной путь выключен
-const ZAP = LOK ? 'http://127.0.0.1:8798' : '';
+const ZAP = LOK ? 'http://127.0.0.1:8798' : 'https://d5d8ipgm6h117lulucjk.pzzsjmlr.apigw.yandexcloud.net';
 const Z = window.Zapas({ osn: ENDPOINT, zap: ZAP, klient: 'ravnovesie', poluchilos: doshlo });
 const WA = 'https://wa.me/79955097460';
 const $ = (s, r = document) => r.querySelector(s);
