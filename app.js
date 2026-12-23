@@ -1,6 +1,10 @@
 // Куда уходят заявки: бот @ravnovesiecbot (код в E:\Clode\bots\ravnovesie-bot), он пересылает их в Telegram
 // 8.12: бот заявок снова на Cloudflare (из Яндекс Облака перестал открываться Telegram)
-const ENDPOINT = 'https://ravnovesie-bot.capybaria-bot.workers.dev';
+const LOK = ['localhost', '127.0.0.1'].includes(location.hostname);
+const ENDPOINT = LOK ? 'http://127.0.0.1:8799' : 'https://ravnovesie-bot.capybaria-bot.workers.dev';
+// Второй адрес в Яндекс Облаке: туда сайт идёт сам, если Cloudflare не ответил. '' = запасной путь выключен
+const ZAP = LOK ? 'http://127.0.0.1:8798' : '';
+const Z = window.Zapas({ osn: ENDPOINT, zap: ZAP, klient: 'ravnovesie', poluchilos: doshlo });
 const WA = 'https://wa.me/79955097460';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -121,15 +125,27 @@ function pickDay(x, b) {
     times.append(c);
   });
 }
-async function loadSlots() {
+// Не ответил Cloudflare: показываем снимок из Яндекса с его временем. Прошедшие часы убираем по часам, а не по снимку
+function izSnimka(list) {
+  const now = new Date(Date.now() + 3 * 3600e3), seg = now.toISOString().slice(0, 10), min = now.getUTCHours() * 60 + now.getUTCMinutes() + 60;
+  const est = t => a => a.filter(h => t > seg || parseInt(h) * 60 >= min);
+  return list.filter(x => x.date >= seg).map(x => ({ date: x.date, free: est(x.date)(x.free), busy: est(x.date)(x.busy) })).filter(x => x.free.length + x.busy.length);
+}
+function proVremya(ts) {
+  $('#na-vremya')?.remove();
+  if (!ts) return;
+  const t = new Date(ts + 3 * 3600e3), seg = new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10), L = label(t.toISOString().slice(0, 10));
+  days.insertAdjacentHTML('beforebegin', `<p class="hint" id="na-vremya">Свободное время на ${t.toISOString().slice(0, 10) === seg ? '' : L.num + ', '}${t.toISOString().slice(11, 16)}. ${Date.now() - ts > 600e3 ? 'С тех пор оно могло измениться.' : 'Мы подтвердим его по телефону.'}</p>`);
+}
+function loadSlots() {
   days.innerHTML = hint('Загружаем свободное время…'); times.innerHTML = '';
-  try {
-    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 6000);
-    const r = await fetch(ENDPOINT + '/slots', { signal: ctl.signal, cache: 'no-store' });
-    const j = await r.json();
-    if (!r.ok || !j.days?.length) throw 0;
-    renderDays(j.days);
-  } catch { renderDays(localDays()); }
+  return new Promise(ok => Z.poluchit('/slots', (j, ts) => {
+    let list = j?.days || [];
+    if (ts) list = izSnimka(list);
+    // Свежий ответ пришёл позже снимка, а человек уже выбрал день: не сбиваем
+    if (!st.date || !$('.chip', days)) { renderDays(list.length ? list : localDays()); proVremya(list.length ? ts : null); }
+    ok();
+  }));
 }
 loadSlots();
 
@@ -158,23 +174,57 @@ $('#form').addEventListener('submit', async e => {
   if ($('[name=site]').value) return;
   const err = $('#eSend'), msg = $('#msg').value.trim();
   const btn = e.submitter || $('#form [type=submit]'); btn.disabled = true; err.textContent = '';
-  try {
-    const r = await fetch(ENDPOINT + '/zayavka', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ service: st.service, price: st.price, date: st.date, time: st.time, name, phone, msg }) });
-    const j = await r.json().catch(() => ({}));
+  const nadpis = btn.textContent;
+  let zapasnym = false;
+  Z.otpravit('/zayavka', { service: st.service, price: st.price, date: st.date, time: st.time, name, phone, msg },
+    `${st.service}, ${st.day}, ${st.time}`, Date.parse(`${st.date}T${st.time}:00+03:00`), async (chto, res) => {
+    if (chto === 'medlenno') {
+      btn.textContent = 'Связь медленная, пробуем ещё…';
+      setTimeout(() => { if (btn.disabled && !zapasnym) err.innerHTML = 'Не хочется ждать: позвоните <a href="tel:+79955097460">+7&nbsp;(995)&nbsp;509-74-60</a> или напишите во <a href="https://vk.ru/id129061609" target="_blank" rel="noopener">ВКонтакте</a>.'; }, 1500);
+      return;
+    }
+    if (chto === 'dolgo') return;
+    btn.textContent = nadpis; err.textContent = '';
+    if (chto === 'net') {
+      // не ответил ни один адрес: телефон сразу, заявку дошлём сами
+      const text = `Здравствуйте! Хочу записаться: ${st.service}, ${st.day}, ${st.time}. ${name}, ${phone}.${msg ? ' ' + msg : ''}`;
+      err.innerHTML = `Связи сейчас нет. Позвоните: <a href="tel:+79955097460">+7&nbsp;(995)&nbsp;509-74-60</a> или напишите во <a href="https://vk.ru/id129061609" target="_blank" rel="noopener">ВКонтакте</a> или <a href="${WA}?text=${encodeURIComponent(text)}" target="_blank" rel="noopener">WhatsApp</a>.${Z.doshlem ? ' Заявку мы сохранили в этом браузере и отправим сами, когда связь появится. <a href="#" id="ne-slat">Не отправлять</a>' : ''}`;
+      if (Z.doshlem) $('#ne-slat').onclick = ev => { ev.preventDefault(); Z.zabyt(); err.textContent = 'Хорошо, не отправим.'; };
+      btn.disabled = false; return;
+    }
+    if (chto === 'prinyato') {
+      zapasnym = true; go(4);
+      if (res.zaderzhka) $('.done .lead').innerHTML = 'Связь сейчас с перебоями, и мы увидим заявку позже. Чтобы не ждать, позвоните: <a href="tel:+79955097460">+7&nbsp;(995)&nbsp;509-74-60</a>.';
+      return;
+    }
+    const j = res.j;
+    if (zapasnym) {  // заявка дошла через Яндекс, страница уже показала «Заявка принята»
+      if (j.error === 'busy' || j.error === 'slot') $('.done .lead').innerHTML = 'Это время заняли чуть раньше, но ваша заявка у нас. Мы позвоним и предложим другое. Если срочно: <a href="tel:+79955097460">+7&nbsp;(995)&nbsp;509-74-60</a>.';
+      return;
+    }
     if (j.error === 'bad') { btn.disabled = false; $('#e3b').textContent = 'Проверьте номер телефона'; return; }
     if (j.error === 'busy' || j.error === 'slot') {
       // время успели занять (или оно уже прошло) — обновляем часы и возвращаем к выбору
       btn.disabled = false;
+      st.date = '';
       await loadSlots(); go(2);
       $('#e2').textContent = 'Это время только что заняли. Выберите, пожалуйста, другое.';
       return;
     }
-    if (!r.ok) throw 0;
-    go(4);
-  } catch {
-    // бот недоступен — предлагаем отправить ту же заявку в WhatsApp, чтобы человек не потерялся
-    const text = `Здравствуйте! Хочу записаться: ${st.service}, ${st.day}, ${st.time}. ${name}, ${phone}.${msg ? ' ' + msg : ''}`;
-    err.innerHTML = `Не удалось отправить. <a href="${WA}?text=${encodeURIComponent(text)}" target="_blank" rel="noopener">Отправьте заявку в WhatsApp</a> или позвоните: +7 (995) 509-74-60`;
+    if (res.s === 200) return go(4);
+    err.innerHTML = 'Слишком много заявок подряд. Позвоните, пожалуйста: <a href="tel:+79955097460">+7&nbsp;(995)&nbsp;509-74-60</a>';
     btn.disabled = false;
-  }
+  });
 });
+// Заявка, которую страница дослала сама (связь вернулась или сайт открыли снова): полоса внизу экрана
+function doshlo(z, chto, res) {
+  $('#doshlo')?.remove();
+  const ok = chto === 'prinyato' || res.s === 200;
+  const el = document.createElement('div'); el.id = 'doshlo'; el.setAttribute('role', 'status');
+  el.style.cssText = 'position:fixed;left:16px;right:16px;bottom:16px;z-index:60;max-width:560px;margin:auto;padding:16px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:var(--r-s);box-shadow:0 8px 24px rgba(51,38,28,.18)';
+  const b = document.createElement('b'); b.textContent = z.opis || 'Ваша заявка';
+  el.append(b, document.createElement('br'), ok ? 'Заявка дошла, мы позвоним и подтвердим время. ' : 'Заявка дошла, но это время уже заняли. Мы позвоним и предложим другое. ');
+  const k = document.createElement('button'); k.type = 'button'; k.className = 'btn ghost'; k.textContent = 'Понятно'; k.onclick = () => el.remove();
+  el.append(k); document.body.append(el);
+}
+Z.sledit();
