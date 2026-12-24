@@ -143,7 +143,7 @@ function loadSlots() {
     let list = j?.days || [];
     if (ts) list = izSnimka(list);
     // Свежий ответ пришёл позже снимка, а человек уже выбрал день: не сбиваем
-    if (!st.date || !$('.chip', days)) { renderDays(list.length ? list : localDays()); proVremya(list.length ? ts : null); }
+    if (!st.date || !$('.chip', days)) { renderDays(list.length ? list : localDays()); proVremya(list.length ? ts : null); if (!list.length) days.insertAdjacentHTML('beforebegin', '<p class="hint" id="na-vremya">Связи с расписанием сейчас нет, часть времени и дней может быть занята. Мы подтвердим запись по телефону.</p>'); }
     ok();
   }));
 }
